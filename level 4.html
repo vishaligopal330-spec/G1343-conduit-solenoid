@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>G1343 - Conduit Solenoid Level 4</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #101827;
+    color: #eaf4ff;
+    font-family: Arial, sans-serif;
+}
+
+#wrap {
+    width: min(96vw, 960px);
+    margin: auto;
+}
+
+h1 {
+    text-align: center;
+    font-size: 28px;
+}
+
+#help {
+    text-align: center;
+    color: #b8c8dc;
+    font-size: 14px;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: #142438;
+    border: 3px solid #547180;
+    border-radius: 12px;
+}
+
+#bar {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    margin: 15px;
+    flex-wrap: wrap;
+}
+
+button {
+    background: #17b8b0;
+    color: #06202a;
+    border: 0;
+    border-radius: 8px;
+    padding: 12px 18px;
+    font-weight: bold;
+    cursor: pointer;
+    font-size: 15px;
+}
+
+#status {
+    text-align: center;
+    min-height: 50px;
+    color: #8be9ff;
+    padding: 10px;
+}
+</style>
+</head>
+
+<body>
+
+<div id="wrap">
+
+<h1>G1343 - Conduit Solenoid Level 4</h1>
+
+<div id="help">
+Use Arrow Keys or A/D to move.
+Press SPACE to jump and E to pulse the pin-locks.
+</div>
+
+<canvas id="game" width="960" height="540"></canvas>
+
+<div id="bar">
+<button id="pulseBtn">PULSE (E)</button>
+<button id="restartBtn">RESTART</button>
+</div>
+
+<div id="status">
+LEVEL 4: Activate all 4 glowing pin-locks in order!
+</div>
+
+</div>
+
+<script>
+(() => {
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const status = document.getElementById("status");
+
+const W = canvas.width;
+const H = canvas.height;
+
+const keys = {};
+
+let player;
+let locks = [];
+let hazards = [];
+let elapsed = 0;
+let state = "playing";
+let lastTime = 0;
+
+const platforms = [
+    {x:0, y:500, w:960, h:40},
+    {x:130, y:420, w:180, h:15},
+    {x:350, y:345, w:180, h:15},
+    {x:570, y:275, w:180, h:15},
+    {x:770, y:390, w:160, h:15}
+];
+
+function setup() {
+
+    player = {
+        x: 40,
+        y: 450,
+        w: 28,
+        h: 38,
+        vx: 0,
+        vy: 0,
+        onGround: false
+    };
+
+    locks = [
+        {x:245, y:390, active:false, phase:0},
+        {x:455, y:315, active:false, phase:2},
+        {x:665, y:245, active:false, phase:4},
+        {x:850, y:360, active:false, phase:1}
+    ];
+
+    hazards = [
+        {x:370, base:370, y:325, range:55, speed:2, phase:0},
+        {x:590, base:590, y:255, range:65, speed:2.2, phase:2},
+        {x:790, base:790, y:370, range:50, speed:2.5, phase:4}
+    ];
+
+    elapsed = 0;
+    state = "playing";
+
+    status.textContent =
+        "Reach each glowing pin-lock and pulse them in order!";
+
+}
+
+function restart() {
+    setup();
+}
+
+document.getElementById("restartBtn")
+.addEventListener("click", restart);
+
+document.getElementById("pulseBtn")
+.addEventListener("click", pulse);
+
+window.addEventListener("keydown", e => {
+
+    keys[e.key.toLowerCase()] = true;
+
+    if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "]
+        .includes(e.key)) {
+        e.preventDefault();
+    }
+
+    if (e.key.toLowerCase() === "e") {
+        pulse();
+    }
+
+});
+
+window.addEventListener("keyup", e => {
+    keys[e.key.toLowerCase()] = false;
+});
+
+function pulse() {
+
+    if (state !== "playing") return;
+
+    const target = locks.find(l => !l.active);
+
+    if (!target) return;
+
+    const px = player.x + player.w / 2;
+    const py = player.y + player.h / 2;
+
+    const distance = Math.hypot(
+        px - target.x,
+        py - target.y
+    );
+
+    if (distance > 65) {
+        status.textContent =
+            "Move closer to the glowing pin-lock!";
+        return;
+    }
+
+    const flashing =
+        Math.sin(elapsed * 0.004 + target.phase) > 0.65;
+
+    if (flashing) {
+
+        target.active = true;
+
+        const completed =
+            locks.filter(l => l.active).length;
+
+        if (completed === locks.length) {
+
+            state = "won";
+
+            status.textContent =
+                "LEVEL 4 COMPLETED! YOU WIN!";
+
+        } else {
+
+            status.textContent =
+                "Great pulse! Pin-lock " +
+                completed +
+                " activated. Find the next one!";
+
+        }
+
+    } else {
+
+        status.textContent =
+            "Wrong pulse timing! Wait for the indicator to flash.";
+
+    }
+
+}
+
+function lose(message) {
+
+    if (state !== "playing") return;
+
+    state = "lost";
+
+    status.textContent =
+        message + " Press RESTART to try again.";
+
+}
+
+function update(dt) {
+
+    if (state !== "playing") return;
+
+    elapsed += dt;
+
+    const left =
+        keys["arrowleft"] || keys["a"];
+
+    const right =
+        keys["arrowright"] || keys["d"];
+
+    const jump =
+        keys["arrowup"] || keys["w"] || keys[" "];
+
+    player.vx = right ? 4.2 : left ? -4.2 : 0;
+
+    player.x += player.vx;
+
+    player.x = Math.max(
+        0,
+        Math.min(W - player.w, player.x)
+    );
+
+    if (jump && player.onGround) {
+
+        player.vy = -12;
+        player.onGround = false;
+
+    }
+
+    player.vy += 0.55;
+    player.y += player.vy;
+
+    player.onGround = false;
+
+    for (const p of platforms) {
+
+        if (
+            player.x + player.w > p.x &&
+            player.x < p.x + p.w &&
+            player.y + player.h >= p.y &&
+            player.y + player.h <= p.y + 18 &&
+            player.vy >= 0
+        ) {
+
+            player.y = p.y - player.h;
+            player.vy = 0;
+            player.onGround = true;
+
+        }
+
+    }
+
+    if (player.y > H) {
+        lose("You fell off the platform!");
+    }
+
+    for (const h of hazards) {
+
+        h.x = h.base +
+            Math.sin(elapsed * 0.002 * h.speed + h.phase)
+            * h.range;
+
+        const hit =
+            player.x < h.x + 32 &&
+            player.x + player.w > h.x &&
+            player.y < h.y + 18 &&
+            player.y + player.h > h.y;
+
+        if (hit) {
+            lose("Obstacle touched! Try again.");
+        }
+
+    }
+
+}
+
+function drawBackground() {
+
+    const gradient = ctx.createLinearGradient(0,0,0,H);
+
+    gradient.addColorStop(0,"#101b30");
+    gradient.addColorStop(1,"#203b50");
+
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0,0,W,H);
+
+    ctx.fillStyle = "#29465b";
+
+    for (let i=0; i<20; i++) {
+
+        ctx.fillRect(i*55, 40, 2, 400);
+
+    }
+
+    ctx.fillStyle = "#526f82";
+    ctx.font = "18px Arial";
+    ctx.fillText("CONDUIT SOLENOID - LEVEL 4", 20, 30);
+
+}
+
+function drawPlatforms() {
+
+    for (const p of platforms) {
+
+        ctx.fillStyle = "#647f91";
+        ctx.fillRect(p.x,p.y,p.w,p.h);
+
+        ctx.fillStyle = "#9bc3d5";
+        ctx.fillRect(p.x,p.y,p.w,4);
+
+    }
+
+}
+
+function drawPlayer() {
+
+    ctx.fillStyle = "#48d9ff";
+
+    ctx.fillRect(
+        player.x,
+        player.y,
+        player.w,
+        player.h
+    );
+
+    ctx.fillStyle = "#ffffff";
+
+    ctx.fillRect(
+        player.x+17,
+        player.y+8,
+        5,
+        5
+    );
+
+}
+
+function drawLocks() {
+
+    locks.forEach((l,i) => {
+
+        const flashing =
+            Math.sin(elapsed * 0.004 + l.phase) > 0.65;
+
+        ctx.beginPath();
+
+        ctx.arc(l.x,l.y,18,0,Math.PI*2);
+
+        ctx.fillStyle = l.active
+            ? "#38ff9b"
+            : flashing ? "#fff16a" : "#f0a52b";
+
+        ctx.shadowBlur = l.active ? 20 : 14;
+
+        ctx.shadowColor = ctx.fillStyle;
+
+        ctx.fill();
+
+        ctx.shadowBlur = 0;
+
+        ctx.fillStyle = "#101827";
+        ctx.font = "bold 13px Arial";
+        ctx.textAlign = "center";
+
+        ctx.fillText(
+            l.active ? "✓" : String(i+1),
+            l.x,
+            l.y+5
+        );
+
+        ctx.textAlign = "left";
+
+    });
+
+}
+
+function drawHazards() {
+
+    for (const h of hazards) {
+
+        ctx.fillStyle = "#ff5252";
+
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = "#ff3333";
+
+        ctx.fillRect(h.x,h.y,32,18);
+
+        ctx.shadowBlur = 0;
+
+    }
+
+}
+
+function drawProgress() {
+
+    const completed =
+        locks.filter(l => l.active).length;
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 17px Arial";
+
+    ctx.fillText(
+        "PIN-LOCKS: " + completed + " / 4",
+        760,
+        30
+    );
+
+}
+
+function draw() {
+
+    drawBackground();
+    drawPlatforms();
+    drawHazards();
+    drawLocks();
+    drawPlayer();
+    drawProgress();
+
+    if (state === "won" || state === "lost") {
+
+        ctx.fillStyle = "rgba(0,0,0,0.65)";
+        ctx.fillRect(0,0,W,H);
+
+        ctx.fillStyle =
+            state === "won" ? "#4dffad" : "#ff7777";
+
+        ctx.textAlign = "center";
+        ctx.font = "bold 38px Arial";
+
+        ctx.fillText(
+            state === "won"
+                ? "LEVEL 4 COMPLETED!"
+                : "GAME OVER",
+            W/2,
+            H/2
+        );
+
+        ctx.textAlign = "left";
+
+    }
+
+}
+
+function loop(time) {
+
+    const dt = Math.min(
+        time - (lastTime || time),
+        32
+    );
+
+    lastTime = time;
+
+    update(dt);
+    draw();
+
+    requestAnimationFrame(loop);
+
+}
+
+setup();
+requestAnimationFrame(loop);
+
+})();
+</script>
+
+</body>
+</html>

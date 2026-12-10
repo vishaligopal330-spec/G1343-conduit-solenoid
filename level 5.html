@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>G1343 - Level 5</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #050b18;
+    color: white;
+    font-family: Arial, sans-serif;
+    text-align: center;
+}
+
+h1 {
+    color: #00eaff;
+    text-shadow: 0 0 15px #00eaff;
+}
+
+#game {
+    display: block;
+    width: 95%;
+    max-width: 960px;
+    margin: 15px auto;
+    border: 3px solid #00eaff;
+    background: #101b32;
+}
+
+.info {
+    color: #00eaff;
+    font-size: 17px;
+}
+
+button {
+    padding: 10px 20px;
+    margin: 8px;
+    background: #00bcd4;
+    color: black;
+    border: none;
+    border-radius: 6px;
+    font-weight: bold;
+    cursor: pointer;
+}
+</style>
+</head>
+
+<body>
+
+<h1>G1343: CONDUIT SOLENOID</h1>
+<h2>LEVEL 5 - ELECTRIC CHALLENGE</h2>
+
+<p class="info">
+Activate all 5 glowing locks and avoid electric arcs!
+</p>
+
+<canvas id="game" width="960" height="540"></canvas>
+
+<p class="info">
+A / D or Arrow Keys = Move |
+W / Space = Jump |
+E = Pulse |
+R = Restart
+</p>
+
+<button onclick="restart()">Restart Level</button>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let keys = {};
+
+let player = {
+    x: 45,
+    y: 440,
+    w: 30,
+    h: 40,
+    vx: 0,
+    vy: 0,
+    speed: 4,
+    jump: -12,
+    grounded: false
+};
+
+let platforms = [
+    {x: 140, y: 420, w: 150, h: 15},
+    {x: 350, y: 350, w: 150, h: 15},
+    {x: 570, y: 410, w: 150, h: 15},
+    {x: 780, y: 330, w: 130, h: 15}
+];
+
+let locks = [
+    {x: 170, y: 455},
+    {x: 390, y: 310},
+    {x: 600, y: 370},
+    {x: 800, y: 290},
+    {x: 900, y: 455}
+];
+
+let activated = 0;
+let hazards = [
+    {x: 300, y: 455, speed: 2, range: 90, start: 300},
+    {x: 520, y: 455, speed: 2.5, range: 100, start: 520},
+    {x: 740, y: 455, speed: 2, range: 90, start: 740}
+];
+
+let pulse = 0;
+let won = false;
+let message = "Activate the five locks!";
+
+function restart() {
+    player.x = 45;
+    player.y = 440;
+    player.vx = 0;
+    player.vy = 0;
+    activated = 0;
+    pulse = 0;
+    won = false;
+    message = "Activate the five locks!";
+    hazards.forEach(h => h.x = h.start);
+}
+
+function drawPlayer() {
+    ctx.fillStyle = "#00eaff";
+    ctx.shadowColor = "#00eaff";
+    ctx.shadowBlur = 18;
+    ctx.fillRect(player.x, player.y, player.w, player.h);
+    ctx.shadowBlur = 0;
+}
+
+function drawPlatforms() {
+    ctx.fillStyle = "#246b91";
+    platforms.forEach(p => {
+        ctx.fillRect(p.x, p.y, p.w, p.h);
+    });
+
+    ctx.fillStyle = "#00eaff";
+    ctx.fillRect(0, 490, 960, 50);
+}
+
+function drawLocks() {
+    locks.forEach((lock, i) => {
+        ctx.beginPath();
+        ctx.arc(lock.x, lock.y, 14, 0, Math.PI * 2);
+
+        if (i < activated) {
+            ctx.fillStyle = "#00ff66";
+        } else {
+            ctx.fillStyle = "#ffcc00";
+        }
+
+        ctx.shadowColor = ctx.fillStyle;
+        ctx.shadowBlur = 18;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "14px Arial";
+        ctx.fillText(i + 1, lock.x - 4, lock.y + 5);
+    });
+}
+
+function drawHazards() {
+    hazards.forEach(h => {
+        ctx.strokeStyle = "#ff1744";
+        ctx.lineWidth = 5;
+        ctx.shadowColor = "#ff1744";
+        ctx.shadowBlur = 18;
+
+        ctx.beginPath();
+        ctx.moveTo(h.x - 35, h.y);
+        ctx.lineTo(h.x + 35, h.y);
+        ctx.stroke();
+
+        ctx.shadowBlur = 0;
+    });
+}
+
+function update() {
+    if (won) return;
+
+    player.vx = 0;
+
+    if (keys["ArrowRight"] || keys["d"] || keys["D"]) {
+        player.vx = player.speed;
+    }
+
+    if (keys["ArrowLeft"] || keys["a"] || keys["A"]) {
+        player.vx = -player.speed;
+    }
+
+    player.x += player.vx;
+
+    if (
+        (keys[" "] || keys["ArrowUp"] ||
+        keys["w"] || keys["W"]) &&
+        player.grounded
+    ) {
+        player.vy = player.jump;
+        player.grounded = false;
+    }
+
+    player.vy += 0.55;
+    let oldY = player.y;
+    player.y += player.vy;
+    player.grounded = false;
+
+    if (player.y + player.h >= 490) {
+        player.y = 490 - player.h;
+        player.vy = 0;
+        player.grounded = true;
+    }
+
+    platforms.forEach(p => {
+        if (
+            player.vy >= 0 &&
+            oldY + player.h <= p.y &&
+            player.y + player.h >= p.y &&
+            player.x + player.w > p.x &&
+            player.x < p.x + p.w
+        ) {
+            player.y = p.y - player.h;
+            player.vy = 0;
+            player.grounded = true;
+        }
+    });
+
+    player.x = Math.max(
+        0,
+        Math.min(canvas.width - player.w, player.x)
+    );
+
+    if (player.y > canvas.height) {
+        restart();
+    }
+
+    hazards.forEach(h => {
+        h.x += h.speed;
+
+        if (h.x > h.start + h.range ||
+            h.x < h.start - h.range) {
+            h.speed *= -1;
+        }
+
+        let touching =
+            player.x + player.w > h.x - 35 &&
+            player.x < h.x + 35 &&
+            player.y + player.h > h.y - 8 &&
+            player.y < h.y + 8;
+
+        if (touching && pulse <= 0) {
+            restart();
+            message = "Electric shock! Try again!";
+        }
+    });
+
+    locks.forEach((lock, i) => {
+        let dx = player.x + player.w / 2 - lock.x;
+        let dy = player.y + player.h / 2 - lock.y;
+
+        if (Math.sqrt(dx * dx + dy * dy) < 32) {
+            if (i === activated) {
+                activated++;
+                message = "Lock " + activated + " activated!";
+            }
+        }
+    });
+
+    if (pulse > 0) {
+        pulse--;
+    }
+
+    if (activated === 5) {
+        won = true;
+        message = "LEVEL 5 COMPLETED!";
+    }
+}
+
+function drawPulse() {
+    if (pulse > 0) {
+        ctx.beginPath();
+        ctx.arc(
+            player.x + player.w / 2,
+            player.y + player.h / 2,
+            75,
+            0,
+            Math.PI * 2
+        );
+        ctx.strokeStyle = "#00ffff";
+        ctx.lineWidth = 5;
+        ctx.stroke();
+    }
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = "#101b32";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    drawPlatforms();
+    drawLocks();
+    drawHazards();
+    drawPlayer();
+    drawPulse();
+
+    ctx.fillStyle = "white";
+    ctx.font = "20px Arial";
+    ctx.fillText("Locks: " + activated + " / 5", 25, 35);
+
+    ctx.fillStyle = "#00eaff";
+    ctx.font = "18px Arial";
+    ctx.fillText(message, 340, 35);
+
+    if (won) {
+        ctx.fillStyle = "#00ff66";
+        ctx.font = "bold 42px Arial";
+        ctx.fillText("LEVEL 5 COMPLETED!", 270, 260);
+
+        ctx.font = "22px Arial";
+        ctx.fillText("Congratulations!", 390, 305);
+    }
+}
+
+function gameLoop() {
+    update();
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+
+document.addEventListener("keydown", function(e) {
+    keys[e.key] = true;
+
+    if (["ArrowUp", "ArrowDown", "ArrowLeft",
+         "ArrowRight", " "].includes(e.key)) {
+        e.preventDefault();
+    }
+
+    if ((e.key === "e" || e.key === "E") && pulse <= 0) {
+        pulse = 35;
+    }
+
+    if (e.key === "r" || e.key === "R") {
+        restart();
+    }
+});
+
+document.addEventListener("keyup", function(e) {
+    keys[e.key] = false;
+});
+
+gameLoop();
+
+</script>
+</body>
+</html>
