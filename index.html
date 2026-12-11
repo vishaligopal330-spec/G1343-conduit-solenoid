@@ -253,3 +253,296 @@
 </script>
 </body>
 </html>
+<!DOCTYPE html>
+<!-- saved from url=(0032)http://127.0.0.1:5500/index.html -->
+<html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>G1343: Conduit Solenoid</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: #101827; color: #eaf4ff; font-family: Arial, sans-serif;
+  }
+  #wrap { width: min(96vw, 980px); }
+  h1 { margin: 10px 0; text-align: center; font-size: clamp(20px, 4vw, 30px); }
+  #help { text-align: center; color: #b8c8dc; margin: 6px 0 12px; font-size: 14px; }
+  canvas {
+    display: block; width: 100%; height: auto; background: #142438;
+    border: 3px solid #54718d; border-radius: 12px;
+    box-shadow: 0 12px 40px #0008;
+  }
+  #bar { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin:12px 0; }
+  button {
+    background:#17b8b0; color:#06202a; border:0; border-radius:8px;
+    padding:10px 18px; font-weight:bold; cursor:pointer; font-size:15px;
+  }
+  button:hover { background:#55e0d5; }
+  #status { text-align:center; min-height:22px; color:#bde9ff; font-size:14px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <h1>G1343: CONDUIT SOLENOID</h1>
+  <div id="help">Move: A / D or ← / → &nbsp; | &nbsp; Jump: W / ↑ / Space &nbsp; | &nbsp; Pulse lock: E or click a lock</div>
+  <canvas id="game" width="960" height="540"></canvas>
+  <div id="bar">
+    <button id="pulseBtn">PULSE (E)</button>
+    <button id="restartBtn">RESTART</button>
+  </div>
+  <div id="status">The 3-second shadow caught you! Press RESTART to try again.</div>
+</div>
+<script>
+(() => {
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const status = document.getElementById("status");
+  const W = canvas.width, H = canvas.height;
+  const keys = {};
+  let level = 1, state = "playing", last = 0, elapsed = 0, messageTimer = 0;
+  let player, platforms, locks, hazards, path, lockIndex, levelStart;
+
+  const levels = {
+    1: {
+      name: "LEVEL 1 - TRAINING ROOM",
+      platforms: [
+        {x:0,y:490,w:960,h:50}, {x:175,y:405,w:170,h:18},
+        {x:420,y:330,w:170,h:18}, {x:675,y:405,w:160,h:18}
+      ],
+      locks: [{x:250,y:380},{x:500,y:305},{x:755,y:380}],
+      hazards: [{x:360,y:455,w:24,h:35,base:440,amp:35,speed:2.1}]
+    },
+    2: {
+      name: "LEVEL 2 - HIGH PRESSURE FINALE",
+      platforms: [
+        {x:0,y:490,w:960,h:50}, {x:125,y:405,w:150,h:18},
+        {x:350,y:340,w:150,h:18}, {x:570,y:405,w:145,h:18},
+        {x:770,y:325,w:150,h:18}
+      ],
+      locks: [{x:195,y:380},{x:420,y:315},{x:640,y:380},{x:840,y:300}],
+      hazards: [
+        {x:300,y:450,w:24,h:40,base:430,amp:55,speed:2.8},
+        {x:710,y:350,w:24,h:55,base:345,amp:48,speed:2.2}
+      ]
+    }
+  };
+
+  function setupLevel(n) {
+    level = n; state = "playing"; elapsed = 0; lockIndex = 0; path = [];
+    const data = levels[level];
+    platforms = data.platforms.map(p => ({...p}));
+    locks = data.locks.map((p,i) => ({...p, active:false, number:i+1, pulse:0}));
+    hazards = data.hazards.map(h => ({...h, phase:Math.random()*6}));
+    player = {x:45,y:430,w:28,h:42,vx:0,vy:0,onGround:false,spawnX:45,spawnY:430};
+    levelStart = performance.now();
+    status.textContent = "Activate pin-lock " + (lockIndex+1) + " of " + locks.length + ".";
+  }
+
+  function resetGame() { setupLevel(1); }
+  function lose(reason) { state = "lost"; status.textContent = reason + " Press RESTART to try again."; }
+  function winLevel() {
+    if (level === 1) {
+      state = "between";
+      status.textContent = "LEVEL 1 COMPLETE! Press SPACE or RESTART to continue to Level 2.";
+    } else {
+      state = "won";
+      status.textContent = "YOU WIN! Both conduit levels completed. Press RESTART to play again.";
+    }
+  }
+
+  function pulse() {
+    if (state !== "playing") return;
+    const target = locks[lockIndex];
+    if (!target) return;
+    const px = player.x + player.w/2, py = player.y + player.h/2;
+    const distance = Math.hypot(px-target.x, py-target.y);
+    if (distance > 105) {
+      status.textContent = "Move closer to pin-lock " + target.number + " before pulsing.";
+      return;
+    }
+    // A short rhythmic pulse window keeps the lock action timing-based.
+    const beat = (performance.now()/1000) % 1.2;
+    if (beat > 0.95 && beat < 1.2) {
+      target.active = true; target.pulse = 1; lockIndex++;
+      if (lockIndex >= locks.length) winLevel();
+      else status.textContent = "Good pulse! Now activate pin-lock " + (lockIndex+1) + ".";
+    } else {
+      status.textContent = "Not in the pulse window! Try when the PULSE indicator is bright.";
+    }
+  }
+
+  function update(dt, now) {
+    if (state !== "playing") return;
+    elapsed += dt;
+    const left = keys["ArrowLeft"] || keys["a"] || keys["A"];
+    const right = keys["ArrowRight"] || keys["d"] || keys["D"];
+    const jump = keys["ArrowUp"] || keys["w"] || keys["W"] || keys[" "];
+    player.vx = (right ? 4.2 : 0) - (left ? 4.2 : 0);
+    player.x += player.vx;
+    player.x = Math.max(0, Math.min(W-player.w, player.x));
+    if (jump && player.onGround) { player.vy = -11.5; player.onGround = false; }
+    player.vy += 0.55;
+    const oldY = player.y;
+    player.y += player.vy;
+    player.onGround = false;
+    for (const p of platforms) {
+      if (player.x+player.w > p.x && player.x < p.x+p.w &&
+          oldY+player.h <= p.y && player.y+player.h >= p.y && player.vy >= 0) {
+        player.y = p.y-player.h; player.vy = 0; player.onGround = true;
+      }
+    }
+    if (player.y > H+40) lose("You fell into the trench.");
+    // Record the player's trail. The shadow replays the position from 3 seconds ago.
+    path.push({t:elapsed,x:player.x,y:player.y});
+    while (path.length && elapsed-path[0].t > 3.25) path.shift();
+
+    for (const h of hazards) {
+      h.phase += dt*h.speed;
+      h.y = h.base + Math.sin(h.phase)*h.amp;
+      if (player.x < h.x+h.w && player.x+player.w > h.x &&
+          player.y < h.y+h.h && player.y+player.h > h.y) lose("Electric arc hit you!");
+    }
+
+    if (elapsed > 3) {
+      const shadow = path.find(p => p.t >= elapsed-3);
+      if (shadow && Math.hypot((player.x+player.w/2)-(shadow.x+player.w/2),
+                               (player.y+player.h/2)-(shadow.y+player.h/2)) < 24) {
+        lose("The 3-second shadow caught you!");
+      }
+    }
+    for (const l of locks) if (l.pulse > 0) l.pulse = Math.max(0,l.pulse-dt*2.5);
+  }
+
+  function draw() {
+    ctx.clearRect(0,0,W,H);
+    // Background grid and trench atmosphere
+    ctx.fillStyle="#142438"; ctx.fillRect(0,0,W,H);
+    ctx.strokeStyle="#203b54"; ctx.lineWidth=1;
+    for(let x=0;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+    for(let y=0;y<H;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+    ctx.fillStyle="#0a1725"; ctx.fillRect(0,490,W,50);
+    ctx.fillStyle="#294a62";
+    for (const p of platforms) {
+      ctx.fillRect(p.x,p.y,p.w,p.h);
+      ctx.fillStyle="#6b94ad"; ctx.fillRect(p.x,p.y,p.w,4); ctx.fillStyle="#294a62";
+    }
+    // Lock connectors
+    for(let i=0;i<locks.length;i++){
+      const l=locks[i];
+      ctx.strokeStyle=l.active?"#4dffb5":"#587b9a"; ctx.lineWidth=4;
+      ctx.beginPath();ctx.moveTo(l.x,l.y+12);ctx.lineTo(l.x,l.y+32);ctx.stroke();
+      ctx.fillStyle=l.active?"#4dffb5":(i===lockIndex?"#ffcf58":"#7894aa");
+      ctx.beginPath();ctx.arc(l.x,l.y,13+(l.pulse*8),0,Math.PI*2);ctx.fill();
+      ctx.fillStyle="#0d1b2a";ctx.font="bold 13px Arial";ctx.textAlign="center";ctx.fillText(l.number,l.x,l.y+5);
+      if(i===lockIndex && state==="playing"){
+        ctx.strokeStyle="#ffdf79";ctx.lineWidth=2;ctx.beginPath();ctx.arc(l.x,l.y,23,0,Math.PI*2);ctx.stroke();
+      }
+    }
+    // Electric arc hazards
+    for(const h of hazards){
+      ctx.fillStyle="#f3c84b";ctx.fillRect(h.x,h.y,h.w,h.h);
+      ctx.strokeStyle="#fff19a";ctx.lineWidth=3;
+      ctx.beginPath();ctx.moveTo(h.x-8,h.y+5);ctx.lineTo(h.x+5,h.y+14);ctx.lineTo(h.x-5,h.y+24);ctx.lineTo(h.x+h.w+8,h.y+34);ctx.stroke();
+    }
+    // Shadow from the trail three seconds ago
+    if(elapsed>3 && path.length){
+      const s=path.find(p=>p.t>=elapsed-3);
+      if(s && state==="playing"){
+        ctx.globalAlpha=.38;ctx.fillStyle="#c48cff";ctx.fillRect(s.x,s.y,player.w,player.h);ctx.globalAlpha=1;
+        ctx.fillStyle="#d8b7ff";ctx.font="12px Arial";ctx.fillText("3s SHADOW",s.x-12,s.y-8);
+      }
+    }
+    // Player
+    ctx.fillStyle="#51d9ef";ctx.fillRect(player.x,player.y,player.w,player.h);
+    ctx.fillStyle="#eaffff";ctx.fillRect(player.x+17,player.y+9,5,5);
+    ctx.fillStyle="#1c829c";ctx.fillRect(player.x+4,player.y+player.h-7,20,7);
+
+    // HUD
+    ctx.fillStyle="#eaf4ff";ctx.font="bold 20px Arial";ctx.textAlign="left";
+    ctx.fillText(levels[level].name,20,32);
+    ctx.font="14px Arial";ctx.fillStyle="#b9d4e8";
+    ctx.fillText("PIN-LOCKS: "+lockIndex+"/"+locks.length,20,56);
+    const beat=(performance.now()/1000)%1.2;
+    const ready=beat>.95;
+    ctx.fillStyle=ready?"#4dffb5":"#536b80";ctx.fillRect(W-185,20,160,16);
+    ctx.fillStyle="#061725";ctx.font="bold 11px Arial";ctx.textAlign="center";
+    ctx.fillText(ready?"PULSE NOW!":"WAIT FOR PULSE",W-105,32);
+    ctx.textAlign="left";
+    if(state!=="playing"){
+      ctx.fillStyle="#06111dcc";ctx.fillRect(0,0,W,H);
+      ctx.textAlign="center";ctx.fillStyle=state==="won"?"#4dffb5":"#ffffff";
+      ctx.font="bold 38px Arial";
+      const title=state==="won"?"MISSION COMPLETE":state==="lost"?"GAME OVER": "LEVEL 1 COMPLETE";
+      ctx.fillText(title,W/2,H/2-15);
+      ctx.font="18px Arial";ctx.fillStyle="#d5e6f5";
+      ctx.fillText(state==="between"?"Press SPACE to start Level 2":state==="won"?"You mastered the conduit solenoid!":"Press RESTART to try again",W/2,H/2+25);
+      ctx.textAlign="left";
+    }
+  }
+
+  function loop(now) {
+    const dt=Math.min((now-last)/1000 || 0,0.035); last=now;
+    update(dt,now); draw(); requestAnimationFrame(loop);
+  }
+
+  window.addEventListener("keydown", e => {
+    keys[e.key]=true;
+    if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key)) e.preventDefault();
+    if(e.key==="e"||e.key==="E") pulse();
+    if(e.key===" " && state==="between") setupLevel(2);
+    if(e.key==="Enter" && state!=="playing") resetGame();
+  });
+  window.addEventListener("keyup", e => keys[e.key]=false);
+  document.getElementById("pulseBtn").addEventListener("click",pulse);
+  document.getElementById("restartBtn").addEventListener("click",resetGame);
+  canvas.addEventListener("click", e => {
+    const r=canvas.getBoundingClientRect();
+    const x=(e.clientX-r.left)*W/r.width, y=(e.clientY-r.top)*H/r.height;
+    const target=locks[lockIndex];
+    if(target && Math.hypot(x-target.x,y-target.y)<35) pulse();
+  });
+  setupLevel(1);
+  requestAnimationFrame(loop);
+})();
+</script>
+<!-- Code injected by live-server -->
+<script>
+	// <![CDATA[  <-- For SVG support
+	if ('WebSocket' in window) {
+		(function () {
+			function refreshCSS() {
+				var sheets = [].slice.call(document.getElementsByTagName("link"));
+				var head = document.getElementsByTagName("head")[0];
+				for (var i = 0; i < sheets.length; ++i) {
+					var elem = sheets[i];
+					var parent = elem.parentElement || head;
+					parent.removeChild(elem);
+					var rel = elem.rel;
+					if (elem.href && typeof rel != "string" || rel.length == 0 || rel.toLowerCase() == "stylesheet") {
+						var url = elem.href.replace(/(&|\?)_cacheOverride=\d+/, '');
+						elem.href = url + (url.indexOf('?') >= 0 ? '&' : '?') + '_cacheOverride=' + (new Date().valueOf());
+					}
+					parent.appendChild(elem);
+				}
+			}
+			var protocol = window.location.protocol === 'http:' ? 'ws://' : 'wss://';
+			var address = protocol + window.location.host + window.location.pathname + '/ws';
+			var socket = new WebSocket(address);
+			socket.onmessage = function (msg) {
+				if (msg.data == 'reload') window.location.reload();
+				else if (msg.data == 'refreshcss') refreshCSS();
+			};
+			if (sessionStorage && !sessionStorage.getItem('IsThisFirstTime_Log_From_LiveServer')) {
+				console.log('Live reload enabled.');
+				sessionStorage.setItem('IsThisFirstTime_Log_From_LiveServer', true);
+			}
+		})();
+	}
+	else {
+		console.error('Upgrade your browser. This Browser is NOT supported WebSocket for Live-Reloading.');
+	}
+	// ]]>
+</script>
+
+</body></html>
